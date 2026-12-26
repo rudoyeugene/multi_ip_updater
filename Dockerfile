@@ -1,6 +1,5 @@
 FROM alpine:3.25
-RUN apk add --update --no-cache coreutils bash curl jq python3 py3-pip
-RUN pip install --no-cache-dir awscurl --break-system-packages
+RUN apk add --no-cache coreutils bash curl jq ca-certificates
 COPY entrypoint.sh /
-RUN chmod +x entrypoint.sh
+RUN chmod +x /entrypoint.sh
 ENTRYPOINT ["/bin/bash", "/entrypoint.sh"]

@@ -92,56 +92,54 @@ update_next_dns () {
   echo -e "NextDNS update done"
 }
 
-prepare_aws_route53_changes () {
-  echo -e "Preparing AWS Route 53 batch XML for $1"
-  # Generate XML directly
-  cat <<EOF > batch.xml
+update_aws_route53 () {
+  local ip="$1"
+  local xml_payload
+  xml_payload=$(cat <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <ChangeResourceRecordSetsRequest xmlns="https://route53.amazonaws.com/doc/2013-04-01/">
-<ChangeBatch>
+  <ChangeBatch>
     <Changes>
-        <Change>
-            <Action>UPSERT</Action>
-            <ResourceRecordSet>
-                <Name>$ROUTE53_DOMAIN</Name>
-                <Type>A</Type>
-                <TTL>300</TTL>
-                <ResourceRecords>
-                    <ResourceRecord>
-                        <Value>$CURR_IP</Value>
-                    </ResourceRecord>
-                </ResourceRecords>
-            </ResourceRecordSet>
-        </Change>
+      <Change>
+        <Action>UPSERT</Action>
+        <ResourceRecordSet>
+          <Name>${ROUTE53_DOMAIN}</Name>
+          <Type>A</Type>
+          <TTL>300</TTL>
+          <ResourceRecords>
+            <ResourceRecord>
+              <Value>${ip}</Value>
+            </ResourceRecord>
+          </ResourceRecords>
+        </ResourceRecordSet>
+      </Change>
     </Changes>
-</ChangeBatch>
+  </ChangeBatch>
 </ChangeResourceRecordSetsRequest>
 EOF
-}
+)
 
-update_aws_route53 () {
   echo -e ">>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>><<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<"
-  prepare_aws_route53_changes "$1"
-  echo -e "Running Route53 update:"
-  local RESPONSE
-  RESPONSE=$(awscurl --service route53 \
-          --access_key "$ROUTE53_KEY_ID" \
-          --secret_key "$ROUTE53_KEY_SECRET" \
-          -X POST \
-          -H "Content-Type: text/xml" \
-          -d @batch.xml \
-          "https://route53.amazonaws.com/2013-04-01/hostedzone/$ROUTE53_ZONE_ID/rrset" 2>&1) || true
-  if echo "$RESPONSE" | grep -q "ErrorResponse"; then
-      local ERROR_MSG
-      ERROR_MSG=$(echo "$RESPONSE" | sed -n 's/.*<Message>\(.*\)<\/Message>.*/\1/p')
-      echo "Status: ERROR ($ERROR_MSG)"
-  elif echo "$RESPONSE" | grep -qE "PENDING|INSYNC"; then
-      echo "Status: OK"
+  echo -e "Running Route53 update for ${ROUTE53_DOMAIN} -> ${ip}:"
+  local response
+  response=$(curl -sS --max-time 15 \
+    --aws-sigv4 "aws:amz:us-east-1:route53" \
+    --user "${ROUTE53_KEY_ID}:${ROUTE53_KEY_SECRET}" \
+    -X POST \
+    -H "Content-Type: text/xml" \
+    --data-binary "$xml_payload" \
+    "https://route53.amazonaws.com/2013-04-01/hostedzone/${ROUTE53_ZONE_ID}/rrset" 2>&1) || true
+
+  if echo "$response" | grep -q "ErrorResponse"; then
+    local error_msg
+    error_msg=$(echo "$response" | sed -n 's/.*<Message>\(.*\)<\/Message>.*/\1/p')
+    echo "Status: ERROR ($error_msg)"
+  elif echo "$response" | grep -qE "PENDING|INSYNC"; then
+    echo "Status: OK"
   else
-      echo "Status: ERROR (Unknown response format: $RESPONSE)"
+    echo "Status: ERROR (Unknown response format: $response)"
   fi
   echo -e "Route53 update done"
-  rm -f batch.xml
 }
 
 while true
