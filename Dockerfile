@@ -1,4 +1,4 @@
-FROM alpine:3.24
+FROM alpine:3.25
 RUN apk add --update --no-cache coreutils bash curl jq python3 py3-pip
 RUN pip install --no-cache-dir awscurl --break-system-packages
 COPY entrypoint.sh /
